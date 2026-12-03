@@ -1,0 +1,24 @@
+{
+  "brand": {
+    "name": "Draft House",
+    "logo": "assets/draft-house-logo-original.webp",
+    "font": "Montserrat",
+    "preserveOriginal": true
+  },
+  "color": {
+    "paper": "#F7F7F7",
+    "white": "#FFFFFF",
+    "charcoal": "#2B2926",
+    "brown": "#4E3C30",
+    "sand": "#E8E2D9",
+    "tan": "#B08A65",
+    "success": "#2F8A55",
+    "warning": "#D2770F"
+  },
+  "minTouchTarget": 44,
+  "radius": {
+    "card": 16,
+    "button": 14
+  },
+  "scope": "Draft House only; future workspace registration"
+}
