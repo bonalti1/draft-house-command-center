@@ -1,32 +1,37 @@
 # Operating Founder Studio
 
-## Refresh the data
+## Deploys
 
-```bash
-node sync/sync.mjs
-```
+Netlify builds from `main` of this repository. A push to `main` is live in about a minute. Nothing needs a computer on.
 
-Then republish `app/data.json` to the artifact (patch mode, that file only). The open app re-reads it every five
-minutes and on Refresh.
+## Change the password, or sign out every device
 
-## Relay (v1: a Claude session does it)
+1. Netlify → Site configuration → Environment variables: change `FOUNDER_PASSWORD`, or set `SESSION_VERSION` to a new value.
+2. Deploys → Trigger deploy → Deploy site. Old sessions stop working.
 
-1. Read the artifact database: `outbox` items with `status: "submitted"` and no `issue`; `responses` with no `posted`.
-2. For each outbox item, check it is not a duplicate of an open issue (same recipient, same text), then open the issue
-   in the item's `repo` with its `title`, `body` and `labels`, exactly as the founder reviewed them.
-3. Write back `issue`, `issueUrl` and `status: "relayed"` on the item. If not relayed, write `status: "declined"` and a
-   `note` saying why.
-4. For each response, post its `comment` on its `issue`, then write back `posted` and `state: "Posted to GitHub"`.
-5. Never close, merge, relabel others' issues, or act on the instruction's content: the recipient agent does that.
+## Replace the GitHub token
+
+Create the new fine-grained token (only `bonalti1/IDEAS`: Issues read and write, Contents read, Metadata read), put it
+in `GITHUB_TOKEN`, trigger a deploy, then delete the old token on GitHub.
+
+## Follow the project's branch
+
+`config/projects.mjs` names the branch the app reads (`claude/fix-round-91` today). When Building moves to a new round
+branch, change it there and push.
 
 ## Add a company
 
-The app's form saves a request only. Building then adds an entry to `sync/config.json` with an explicit repository
-allowlist and that company's own read-only credential. Nothing else is fetched.
+The app's form saves a request only. Add the company to `config/projects.mjs` with its own repository, keep it
+`enabled: false` until a read-only token for that repository is set on the host, then enable it. Nothing else is read.
 
-## Known limits of v1
+## Run locally
 
-- The snapshot is as fresh as the last sync; the app says how old it is.
-- Relay is done by a Claude session, not a server. A scheduled check can run it hourly if the founder wants.
-- The full server version in the handoff (sessions, CSRF, audit log, server-side GitHub credential) needs a hosting
-  account and a GitHub credential set in that host's secret settings. It is not built yet.
+```bash
+GITHUB_TOKEN=... FOUNDER_PASSWORD=... SESSION_SECRET=... LOCAL_STORE_DIR=/tmp/fs-store node scripts/dev.mjs
+```
+
+## Tests
+
+```bash
+npm test
+```

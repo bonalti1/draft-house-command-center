@@ -1,36 +1,46 @@
 # Draft House Founder Studio
 
 A private iPhone interface for the founder: progress, agents, activity, roadmap, decisions, and instructions to the team.
-Only Draft House is connected. Other companies can be requested later; none is fetched without its own allowlist entry.
+Only Draft House is connected. Other companies can be requested; none is read without its own allowlist entry.
 
-## Where it runs
+## How it works
 
-- **App:** a private Claude artifact, "Draft House Founder Studio". Only its owner can open it, signed in to Claude
-  (Safari or the Claude app on iPhone). No GitHub token is in the page, its files or its database.
-- **Data:** `app/data.json`, written by `sync/sync.mjs` from GitHub's REST API (read-only), for the repositories in
-  `sync/config.json` only. The app shows the fetch time and marks data older than three hours as out of date.
-- **Relay:** Talk and Decisions write to the artifact's own database (owner-only read and write: `outbox`,
-  `responses`, `registry`). A Claude session relays each submitted item to GitHub as an issue or comment, then writes
-  the issue number back. The app shows *Submitted*, then *Issue opened*, then *Acknowledged* only when the recipient
-  agent has actually commented on that issue.
+- **Hosting:** Netlify. The page is static (`app/`). One server function (`netlify/functions/api.mjs`) answers `/api/*`.
+  It runs on Netlify, so the app works with every computer turned off.
+- **Sign-in:** the founder's password (`FOUNDER_PASSWORD`). A session is a signed, HttpOnly, Secure, SameSite=Strict
+  cookie for 30 days. Every write also needs the session's CSRF token and this site's origin. Five wrong passwords lock
+  sign-in for 15 minutes.
+- **GitHub:** only the server talks to GitHub, with `GITHUB_TOKEN`, and only to the repositories in `config/projects.mjs`.
+  The token never reaches the browser, the page or the logs.
+- **Live data:** read from GitHub each time the app opens, on Refresh, and every two minutes while it is open.
+- **Talk:** creates one issue in `bonalti1/IDEAS` in the coordination protocol (`docs/COORDINATION.md` there): labels
+  `task`, `agent:<recipient>`, the priority and `status:open`, and the nine-field template. The server builds the
+  issue; a double tap or retry gives the same issue, and the same words to the same agent within a day are refused.
+- **Decisions:** posts one comment on an open `founder-decision` issue, only after the founder ticks a confirmation.
+  It never approves, merges, closes or relabels anything.
+- **Audit trail** (Netlify Blobs): each instruction, decision and sign-in; an instruction's **acknowledgement** when the
+  recipient agent first comments on its issue; its **completion** when the issue is closed or labelled `status:done`.
+  Each acknowledgement and completion links to its evidence on GitHub.
+
+## Host settings (Netlify → Site configuration → Environment variables)
+
+| Name | What | Secret |
+|---|---|---|
+| `GITHUB_TOKEN` | Fine-grained token, only `bonalti1/IDEAS`: Issues read and write, Contents read, Metadata read | yes |
+| `FOUNDER_PASSWORD` | The founder's password, 12 characters or more | yes |
+| `SESSION_SECRET` | 64 random characters | yes |
+| `SESSION_VERSION` | Optional. Change it (for example to `2`) to sign out every device | no |
+
+Without `FOUNDER_PASSWORD` and `SESSION_SECRET`, sign-in stays off and nothing can be read.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `app/index.html` | The whole app: seven screens, no framework, no build |
-| `app/logo.webp` | The founder's logo, byte-for-byte the supplied file |
-| `app/data.json` | The latest GitHub snapshot |
-| `sync/config.json` | Companies, projects, repository allowlist, branch, preview link, agent mapping |
-| `sync/sync.mjs` | GitHub to `data.json`. Read-only |
-| `docs/OPERATING.md` | How to refresh, relay, and add a company |
-| `references/` | The founder's visual references |
-
-## Rules it keeps
-
-- Never invents status: agent state comes from signed comments and labelled issues; milestones show *Underway* only
-  while an open milestone issue says so; no percentages.
-- Never renders markup from GitHub: all text is escaped; links are followed only if they start with `https://`.
-- Never approves, merges, closes or grants anything. A founder answer is one comment, reviewed in full before submit.
-- Does not change `bonalti1/IDEAS` code or branches. Instructions arrive there as ordinary issues with the existing
-  label scheme and nine-field template (`docs/COORDINATION.md` in that repository).
+| `app/` | The interface: `index.html`, `app.js`, the logo (byte-for-byte the supplied file), icons, manifest |
+| `netlify/functions/api.mjs` | The API: sign-in, data, Talk, Decisions, company requests |
+| `netlify/lib/` | GitHub client, project reader, sessions, protocol, storage and audit |
+| `config/projects.mjs` | Companies, projects, repository allowlist, branch, preview link, agents |
+| `test/api.test.mjs` | Server rules against a fake GitHub: `npm test` |
+| `scripts/dev.mjs` | Local run of the same function |
+| `docs/OPERATING.md` | Operating notes |
