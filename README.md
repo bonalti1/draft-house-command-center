@@ -18,6 +18,11 @@ Only Draft House is connected. Other companies can be requested; none is read wi
   issue; a double tap or retry gives the same issue, and the same words to the same agent within a day are refused.
 - **Decisions:** posts one comment on an open `founder-decision` issue, only after the founder ticks a confirmation.
   It never approves, merges, closes or relabels anything.
+- **ChatGPT chat** (Talk → ChatGPT): speak or type, attach a photo, and get answers with pictures. The server calls
+  OpenAI in background mode and the page checks back until the answer is ready, so no request waits long. ChatGPT is
+  given the live project status from GitHub with every message. It plans; it does not instruct agents.
+- **Voice:** the microphone uses the iPhone's own speech recognition, and Play reads a reply aloud with the iPhone's
+  own voice. Both are free and need no extra service.
 - **Audit trail** (Netlify Blobs): each instruction, decision and sign-in; an instruction's **acknowledgement** when the
   recipient agent first comments on its issue; its **completion** when the issue is closed or labelled `status:done`.
   Each acknowledgement and completion links to its evidence on GitHub.
@@ -29,6 +34,9 @@ Only Draft House is connected. Other companies can be requested; none is read wi
 | `GITHUB_TOKEN` | Fine-grained token, only `bonalti1/IDEAS`: Issues read and write, Contents read, Metadata read | yes |
 | `FOUNDER_PASSWORD` | The founder's password, 12 characters or more | yes |
 | `SESSION_SECRET` | 64 random characters | yes |
+| `OPENAI_API_KEY` | OpenAI API key for the ChatGPT chat (Talk → ChatGPT). Set a monthly budget on the OpenAI account | yes |
+| `OPENAI_MODEL` | Optional. The model id; default `gpt-5` | no |
+| `OPENAI_DAILY_MESSAGES` | Optional. Messages per day before the chat pauses; default 100 | no |
 | `SESSION_VERSION` | Optional. Change it (for example to `2`) to sign out every device | no |
 
 Without `FOUNDER_PASSWORD` and `SESSION_SECRET`, sign-in stays off and nothing can be read.

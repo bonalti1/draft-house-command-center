@@ -5,6 +5,7 @@ import { client, GitHubError } from '../lib/github.mjs';
 import { readProject, whoSaid } from '../lib/project.mjs';
 import { audit, auditList, hit, store } from '../lib/store.mjs';
 import { checkPassword, checkWrite, clearCookie, clientKey, issueSession, passwordConfigured, readSession } from '../lib/auth.mjs';
+import { chatConfigured, conversation, image, newConversation, poll, send, summarize, view } from '../lib/chat.mjs';
 import { decisionComment, instructionIssue, normalize, validateDecision, validateInstruction } from '../lib/protocol.mjs';
 
 const projects = projectsConfig.companies.filter((c) => c.enabled).flatMap((c) => c.projects.map((p) => ({ ...p, companyId: c.id, companyName: c.name })));
@@ -14,9 +15,9 @@ const findProject = (company, project) => projects.find((p) => p.companyId === c
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
 });
-async function readBody(req) {
+async function readBody(req, max = 16384) {
   const text = await req.text();
-  if (text.length > 16384) throw Object.assign(new Error('Request too large.'), { status: 413 });
+  if (text.length > max) throw Object.assign(new Error('Request too large.'), { status: 413 });
   try { return JSON.parse(text || '{}'); } catch { throw Object.assign(new Error('Bad request.'), { status: 400 }); }
 }
 
@@ -78,6 +79,32 @@ async function route(req, context) {
     const requests = [];
     for (const k of await store().list('company/')) requests.push(await store().get(k));
     return json(200, { fetchedAt: new Date().toISOString(), companies, project: data, audit: await trail(p, data), requests: requests.filter(Boolean) });
+  }
+
+  // ChatGPT planning chat. Reads need the session; sends also need the CSRF token.
+  if (path.startsWith('chat')) {
+    if (!chatConfigured()) return json(503, { error: 'ChatGPT is not connected: OPENAI_API_KEY is not set on the host.' });
+    if (method === 'GET' && path === 'chat') return json(200, view(await conversation()));
+    if (method === 'GET' && path === 'chat/poll') return json(200, await poll());
+    if (method === 'GET' && path === 'chat/img') {
+      const img = await image(url.searchParams.get('k') || '');
+      return img ? new Response(img.bytes, { headers: { 'content-type': img.type, 'cache-control': 'private, max-age=86400' } }) : json(404, { error: 'Not found.' });
+    }
+    if (method !== 'POST') return json(404, { error: 'Not found.' });
+    const badChat = checkWrite(req, session);
+    if (badChat) return json(403, { error: badChat });
+    if (path === 'chat/new') return json(200, view(await newConversation()));
+    if (path === 'chat/send') {
+      if (!(await hit('chat', 60, 3600))) return json(429, { error: 'Too many messages this hour.' });
+      const b = await readBody(req, 6_000_000);
+      const text = typeof b.text === 'string' ? b.text.trim().slice(0, 8000) : '';
+      const img = typeof b.image === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.image) && b.image.length < 5_500_000 ? b.image : null;
+      if (!text && !img) return json(400, { error: 'Write, say or attach something first.' });
+      const p = findProject(b.company, b.project);
+      const data = await readProject(client(repos), p);
+      return json(200, await send({ text, image: img }, summarize(data)));
+    }
+    return json(404, { error: 'Not found.' });
   }
 
   const bad = method === 'POST' ? checkWrite(req, session) : 'Not found.';

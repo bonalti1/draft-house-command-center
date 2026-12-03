@@ -18,8 +18,20 @@ let nextIssue = 500;
 const decision = { number: 97, title: 'Founder decisions: test', state: 'open', html_url: 'https://github.com/bonalti1/IDEAS/issues/97', labels: [{ name: 'founder-decision' }, { name: 'agent:founder' }], body: 'x', created_at: '2026-12-03T16:00:00Z', updated_at: '2026-12-03T16:00:00Z', comments: 0 };
 const task = { ...decision, number: 96, title: 'A task', labels: [{ name: 'task' }, { name: 'agent:building' }] };
 const comments = [];
+// Fake OpenAI: background responses that finish on the second poll, with text and one picture.
+const OPENAI_KEY = 'sk-test-openai-key-never-shown-0000';
+const ai = { created: [], polls: 0 };
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url);
+  if (u.host === 'api.openai.com') {
+    ai.lastAuth = init.headers?.Authorization;
+    if (init.method === 'POST') { const b = JSON.parse(init.body); ai.created.push(b); return new Response(JSON.stringify({ id: `resp_${ai.created.length}`, status: 'queued' })); }
+    ai.polls++;
+    if (ai.polls % 2 === 1) return new Response(JSON.stringify({ id: u.pathname.split('/').pop(), status: 'in_progress' }));
+    return new Response(JSON.stringify({ id: u.pathname.split('/').pop(), status: 'completed', output: [
+      { type: 'image_generation_call', result: Buffer.from('PNGDATA').toString('base64') },
+      { type: 'message', content: [{ type: 'output_text', text: 'Here is a **sketch** of the plan.' }] }] }));
+  }
   calls.push({ method: init.method || 'GET', path: u.pathname + u.search, auth: init.headers?.Authorization, body: init.body });
   const ok = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { etag: '"e1"' } });
   const p = u.pathname;
@@ -47,6 +59,7 @@ async function call(path, { method = 'GET', body, origin = ORIGIN, token = csrf,
   const res = await handler(new Request(ORIGIN + '/api/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), { ip });
   const text = await res.text();
   assert.ok(!text.includes(TOKEN), 'the GitHub token must never appear in an answer');
+  assert.ok(!text.includes('sk-test-openai'), 'the OpenAI key must never appear in an answer');
   return { status: res.status, body: JSON.parse(text), headers: res.headers };
 }
 const key = () => crypto.randomUUID();
@@ -163,4 +176,59 @@ test('without host secrets, sign-in is off rather than open', async () => {
   assert.equal(r.body.configured, false);
   assert.equal((await call('data')).status, 401);
   process.env.SESSION_SECRET = saved;
+});
+
+test('ChatGPT stays off until its key is set on the host', async () => {
+  await call('login', { method: 'POST', body: { password: 'correct horse battery' }, token: '' }).then((r) => { cookie = r.headers.get('set-cookie').split(';')[0]; csrf = r.body.csrf; });
+  delete process.env.OPENAI_API_KEY;
+  assert.equal((await call('chat')).status, 503);
+});
+
+test('ChatGPT chat: background send, poll, text and a picture, key never shown', async () => {
+  process.env.OPENAI_API_KEY = OPENAI_KEY;
+  assert.equal((await call('chat', { withCookie: false })).status, 401);
+  assert.equal((await call('chat/send', { method: 'POST', body: { text: 'hi' }, token: 'wrong' })).status, 403);
+  let r = await call('chat/send', { method: 'POST', body: { text: 'Sketch the next two weeks' } });
+  assert.equal(r.status, 200);
+  assert.ok(r.body.pending);
+  const req = ai.created.at(-1);
+  assert.equal(req.background, true);
+  assert.deepEqual(req.tools, [{ type: 'image_generation' }]);
+  assert.ok(req.instructions.includes('Branch claude/fix-round-91 at ec865c0'), 'the chat knows the live project status');
+  assert.equal(req.previous_response_id, undefined);
+  assert.equal(ai.lastAuth, `Bearer ${OPENAI_KEY}`);
+  assert.equal((await call('chat/send', { method: 'POST', body: { text: 'again' } })).status, 409, 'one answer at a time');
+  r = await call('chat/poll');
+  assert.ok(r.body.pending, 'still working');
+  r = await call('chat/poll');
+  assert.equal(r.body.pending, null);
+  const reply = r.body.messages.at(-1);
+  assert.equal(reply.role, 'chatgpt');
+  assert.equal(reply.text, 'Here is a **sketch** of the plan.');
+  assert.equal(reply.images.length, 1);
+  const img = await handler(new Request(`${ORIGIN}/api/chat/img?k=${reply.images[0]}`, { headers: { cookie } }), {});
+  assert.equal(img.status, 200);
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString(), 'PNGDATA');
+  assert.equal((await handler(new Request(`${ORIGIN}/api/chat/img?k=${reply.images[0]}`), {})).status, 401, 'pictures need the session');
+  assert.equal((await call('chat/send', { method: 'POST', body: { text: 'And next?' } })).status, 200);
+  assert.equal(ai.created.at(-1).previous_response_id, 'resp_1', 'the conversation continues');
+});
+
+test('ChatGPT accepts a photo and refuses anything that is not one', async () => {
+  await call('chat/poll'); await call('chat/poll');
+  assert.equal((await call('chat/send', { method: 'POST', body: { image: 'data:text/html;base64,PHNjcmlwdD4=' } })).status, 400);
+  const r = await call('chat/send', { method: 'POST', body: { text: 'What is this?', image: 'data:image/jpeg;base64,' + Buffer.from('JPEG').toString('base64') } });
+  assert.equal(r.status, 200);
+  const sent = ai.created.at(-1).input[0].content;
+  assert.equal(sent[1].type, 'input_image');
+  assert.equal(r.body.messages.at(-1).images.length, 1);
+});
+
+test('a new conversation starts clean, and the daily cap holds', async () => {
+  await call('chat/poll'); await call('chat/poll');
+  const r = await call('chat/new', { method: 'POST', body: {} });
+  assert.equal(r.body.messages.length, 0);
+  process.env.OPENAI_DAILY_MESSAGES = '3';
+  assert.equal((await call('chat/send', { method: 'POST', body: { text: 'over the cap' } })).status, 429);
+  delete process.env.OPENAI_DAILY_MESSAGES;
 });

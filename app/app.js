@@ -126,7 +126,11 @@ function talkPreview(p){
   const body=['```',`Responsible agent:   ${a?a.name:''}`,`Objective:           ${title}`,`Priority:            ${S.talk.priority}`,`Branch and commit:   ${p.branch} @ ${p.commit.short}`,`Acceptance criteria: to be confirmed by ${a?a.name:'the agent'}`,'Dependencies:        none','Status:              open','Evidence:            (the agent fills this in)','Next agent:          Founder','```','',text,'','Sent by the founder from Founder Studio.'].join('\n');
   return{title,body,labels:['task',a?a.label:'',S.talk.priority,'status:open'].filter(Boolean)};
 }
+const modeSwitch=()=>`<div class="seg" role="group" aria-label="Talk to" style="grid-template-columns:1fr 1fr;margin-bottom:18px"><button data-mode="team" aria-pressed="${S.talkMode!=='chat'}">Team</button><button data-mode="chat" aria-pressed="${S.talkMode==='chat'}">ChatGPT</button></div>`;
+const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+const micBtn=id=>S.speechOK?`<button class="iconbtn mic" data-mic="${id}" aria-label="Speak" aria-pressed="${S.listening===id}">${MIC}</button>`:'';
 function vTalk(p){
+  if(S.talkMode==='chat')return vChat(p);
   const t=S.talk;
   const sent=auditOf('instruction').filter(o=>o.repo===p.repo).reverse();
   const dbNote='';
@@ -136,11 +140,11 @@ function vTalk(p){
    <label class="f">Issue body</label><div class="pre card" style="background:var(--paper)">${esc(pv.body)}</div></div>
    <div class="stack" style="margin-top:16px"><button class="btn" data-send>Send to team</button><button class="btn ghost" data-edit>Edit</button></div>
    <p class="note">Submitted ≠ executed. Each agent picks up its issues on its own schedule.</p>${dbNote}`}
-  return`<h1>Direct your team</h1><p class="sub">Draft an instruction, then review and send.</p>
+  return`<h1>Direct your team</h1><p class="sub">Draft an instruction, then review and send.</p>${modeSwitch()}
   <label class="f" for="rc">Recipient</label><select class="field" id="rc"><option value="">Select an agent</option>${p.agents.map(a=>`<option value="${esc(a.id)}"${t.recipient===a.id?' selected':''}>${esc(a.name)} · ${esc(a.role)}</option>`).join('')}</select>
   <label class="f">Priority</label><div class="seg" role="group" aria-label="Priority">${['P0','P1','P2','P3'].map(x=>`<button data-prio="${x}" aria-pressed="${t.priority===x}">${x}</button>`).join('')}</div>
-  <label class="f" for="tx">Your instruction</label><textarea class="field" id="tx" placeholder="What should the team work on?" maxlength="4000">${esc(t.text)}</textarea>
-  <div class="hint">Use iPhone keyboard dictation. Drafts are kept on this device.</div>
+  <div style="display:flex;justify-content:space-between;align-items:end"><label class="f" for="tx">Your instruction</label>${micBtn('tx')}</div><textarea class="field" id="tx" placeholder="What should the team work on?" maxlength="4000">${esc(t.text)}</textarea>
+  <div class="hint">${S.speechOK?'Tap the microphone and speak, or type.':'Use iPhone keyboard dictation.'} Drafts are kept on this device.</div>
   <button class="btn" style="margin-top:20px" data-review ${t.recipient&&t.text.trim().length>=8?'':'disabled'}>Review instruction</button>
   <p class="note">Submitted ≠ executed. Track acknowledgement below.</p>${dbNote}
   ${sent.length?`<h2>Sent</h2><div class="stack">${sent.map(o=>{const st=outState(o);return`<div class="card receipt"><b style="font-family:var(--head)">${esc(o.title)}</b><div class="meta">${esc(agentById(o.recipient)?.name||o.recipient)} · ${esc(o.priority||'')} · ${esc(when(o.at))}</div><div style="margin-top:8px"><span class="pill ${st.cls}"><i></i>${esc(st.text)}</span></div><div class="meta" style="margin-top:6px"><a href="${esc(safeUrl(st.link||o.url))}" target="_blank" rel="noopener">${st.link?'See the evidence':'Open issue '+esc(o.issue)}</a></div></div>`}).join('')}</div>`:''}`;
@@ -215,6 +219,92 @@ function sheetAddCompany(){
 }
 
 /* ---------- render ---------- */
+/* ---------- ChatGPT planning chat ---------- */
+const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
+const STOP='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+const clean=s=>String(s||'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/^#{1,6}\s+/gm,'').replace(/`([^`]+)`/g,'$1');
+function vChat(){
+  const c=S.chat,msgs=c?.messages||[];
+  const head=`<h1>Plan with ChatGPT</h1><p class="sub">Speak or write. It can answer with pictures.</p>${modeSwitch()}`;
+  if(S.chatErr&&!c)return head+`<div class="card err"><div class="meta">${esc(S.chatErr)}</div></div>`;
+  if(!c)return head+'<p class="note">Opening the conversation…</p>';
+  const bubble=(m,i)=>m.role==='founder'
+    ?`<div class="msg me">${m.images.map(k=>`<a href="/api/chat/img?k=${esc(k)}" target="_blank" rel="noopener"><img src="/api/chat/img?k=${esc(k)}" alt="Your photo"></a>`).join('')}${m.text?`<div class="pre">${esc(m.text)}</div>`:''}</div>`
+    :`<div class="msg gpt"><span class="glyph">${ICONS.openai}</span><div class="body">${m.error?`<div class="meta" style="color:var(--bad)">${esc(m.error)}</div>`:''}${m.text?`<div class="pre">${esc(clean(m.text))}</div>`:''}${m.images.map(k=>`<a href="/api/chat/img?k=${esc(k)}" target="_blank" rel="noopener"><img src="/api/chat/img?k=${esc(k)}" alt="Picture from ChatGPT"></a>`).join('')}${m.note?`<div class="meta">${esc(m.note)}</div>`:''}
+      ${m.text?`<button class="play" data-play="${i}" aria-label="${S.speaking===i?'Stop':'Play'}">${S.speaking===i?STOP+' Stop':PLAY+' Play'}</button>`:''}<div class="meta">${esc(when(m.at))}</div></div></div>`;
+  return head+`<div class="chat">${msgs.length?msgs.map(bubble).join(''):'<p class="note">Nothing yet. Ask about the plan, a decision, or ask for a sketch.</p>'}
+  ${c.pending?`<div class="msg gpt"><span class="glyph">${ICONS.openai}</span><div class="body"><div class="meta">ChatGPT is thinking… pictures take up to a minute.</div></div></div>`:''}</div>
+  <div class="card composer">
+    ${S.chatImg?`<div class="thumb"><img src="${esc(S.chatImg)}" alt="Photo to send"><button class="chip" data-unattach>Remove</button></div>`:''}
+    <label class="sr" for="cx">Message</label><textarea class="field" id="cx" placeholder="Talk it through…" maxlength="8000">${esc(S.chatText||'')}</textarea>
+    <div class="tools">${micBtn('cx')}<label class="iconbtn" for="cimg" aria-label="Attach a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.8"/><path d="M20.5 15.5l-5-4.5-8 7.5"/></svg></label><input type="file" id="cimg" accept="image/*" class="sr">
+      <button class="btn" data-chatsend ${c.pending?'disabled':''} style="flex:1">${c.pending?'Waiting…':'Send'}</button></div>
+    <label class="auto"><input type="checkbox" id="autoplay" ${S.autoplay?'checked':''}> Read replies aloud</label>
+  </div>
+  ${msgs.length?'<button class="btn ghost" data-newchat style="margin-top:14px">New conversation</button>':''}
+  <p class="note">This chat plans; it does not instruct the team. To give an agent work, switch to Team.</p>`;
+}
+async function chatOpen(){
+  S.chatErr=null;
+  try{S.chat=await api('chat');if(S.chat.pending)chatPoll()}catch(e){S.chatErr=e.message}
+  render();scrollChat();
+}
+const scrollChat=()=>{const m=document.querySelector('.composer');if(m&&S.talkMode==='chat')m.scrollIntoView({block:'end'})};
+let polling=false;
+async function chatPoll(){
+  if(polling)return;polling=true;const start=Date.now();
+  while(Date.now()-start<240000){
+    await new Promise(r=>setTimeout(r,2000));
+    try{const c=await api('chat/poll');const done=!c.pending;S.chat=c;
+      if(done){polling=false;if(S.talkMode==='chat'&&location.hash==='#talk'){render();scrollChat()}const last=c.messages[c.messages.length-1];if(S.autoplay&&last?.role==='chatgpt'&&last.text)speak(c.messages.length-1);return}}
+    catch(e){polling=false;S.chatErr=e.message;render();return}
+  }
+  polling=false;
+}
+async function chatSend(btn){
+  const text=(S.chatText||'').trim();if(!text&&!S.chatImg)return;
+  stopListening();primeSpeech();
+  btn.disabled=true;btn.textContent='Sending…';
+  try{S.chat=await api('chat/send',{company:S.company,project:proj()?.projectId,text,image:S.chatImg||undefined});S.chatText='';S.chatImg=null;
+    try{localStorage.removeItem('fs.chat')}catch(e){}render();scrollChat();chatPoll()}
+  catch(err){btn.disabled=false;btn.textContent='Send';alertIn(btn.closest('.composer'),'Not sent: '+err.message)}
+}
+function attachPhoto(file){
+  if(!file||!/^image\//.test(file.type))return;
+  const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,1600/Math.max(img.width,img.height)),cv=document.createElement('canvas');cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);S.chatImg=cv.toDataURL('image/jpeg',0.85);URL.revokeObjectURL(url);render();scrollChat()};
+  img.src=url;
+}
+
+/* ---------- voice: the iPhone's own speech recognition and voice ---------- */
+const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+S.speechOK=!!Rec;S.listening=null;S.speaking=null;
+try{S.autoplay=localStorage.getItem('fs.autoplay')==='1'}catch(e){}
+let rec=null;
+function startListening(id){
+  stopListening();const el=$('#'+id);if(!el)return;
+  const base=el.value?el.value.replace(/\s*$/,' '):'';let finalText='';
+  rec=new Rec();rec.lang=navigator.language||'en-US';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript}
+    const v=base+finalText+interim,t=$('#'+id);if(t){t.value=v;t.dispatchEvent(new Event('input',{bubbles:true}))}};
+  rec.onerror=e=>{if(e.error==='not-allowed'){S.speechOK=false;render()}};
+  rec.onend=()=>{if(S.listening===id){S.listening=null;const b=document.querySelector(`[data-mic="${id}"]`);if(b)b.setAttribute('aria-pressed','false')}};
+  try{rec.start();S.listening=id;const b=document.querySelector(`[data-mic="${id}"]`);if(b)b.setAttribute('aria-pressed','true')}catch(e){S.listening=null}
+}
+function stopListening(){if(rec){const r=rec;rec=null;S.listening=null;try{r.stop()}catch(e){}document.querySelectorAll('[data-mic]').forEach(b=>b.setAttribute('aria-pressed','false'))}}
+const synth=window.speechSynthesis;
+function primeSpeech(){if(synth&&S.autoplay&&!S.primed){try{synth.speak(new SpeechSynthesisUtterance(''));S.primed=true}catch(e){}}}
+function speak(i){
+  if(!synth)return;synth.cancel();
+  if(S.speaking===i){S.speaking=null;render();return}
+  const m=S.chat?.messages[i];if(!m?.text)return;
+  const u=new SpeechSynthesisUtterance(clean(m.text));u.lang=navigator.language||'en-US';u.rate=1.02;
+  u.onend=u.onerror=()=>{if(S.speaking===i){S.speaking=null;if(S.talkMode==='chat')render()}};
+  S.speaking=i;synth.speak(u);render();
+}
+try{S.chatText=localStorage.getItem('fs.chat')||''}catch(e){}
+
 function render(){
   const route=(location.hash||'#home').slice(1);
   const valid=['home','agents','activity','roadmap','talk','decisions','workspaces'];
@@ -253,15 +343,24 @@ document.addEventListener('click',async e=>{
   if(t.dataset.decreview){sheetDecision(Number(t.dataset.decreview),'review',S.choice,$('#dtx').value.trim());return}
   if(t.dataset.decsend){await sendDecision(t);return}
   if(t.dataset.send!==undefined){await sendInstruction(t);return}
+  if(t.dataset.mode){stopListening();S.talkMode=t.dataset.mode;render();if(S.talkMode==='chat')chatOpen();return}
+  if(t.dataset.mic){S.listening===t.dataset.mic?stopListening():startListening(t.dataset.mic);return}
+  if(t.dataset.chatsend!==undefined){await chatSend(t);return}
+  if(t.dataset.play!==undefined){speak(Number(t.dataset.play));return}
+  if(t.dataset.unattach!==undefined){S.chatImg=null;render();return}
+  if(t.dataset.newchat!==undefined){if(synth)synth.cancel();try{S.chat=await api('chat/new',{});render()}catch(err){alertIn(t.parentElement,err.message)}return}
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='tx'){S.talk.text=e.target.value;saveDraft();const b=$('[data-review]');if(b)b.disabled=!(S.talk.recipient&&S.talk.text.trim().length>=8)}
   if(e.target.id==='ttl')S.talk.title=e.target.value;
+  if(e.target.id==='cx'){S.chatText=e.target.value;try{localStorage.setItem('fs.chat',S.chatText)}catch(err){}}
   if(e.target.id==='dconf'){const b=$('[data-decsend]');if(b)b.disabled=!e.target.checked}
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='rc'){S.talk.recipient=e.target.value;saveDraft();render()}
   if(e.target.id==='af'){S.agentFilter=e.target.value;render()}
+  if(e.target.id==='cimg'){attachPhoto(e.target.files[0]);e.target.value=''}
+  if(e.target.id==='autoplay'){S.autoplay=e.target.checked;try{localStorage.setItem('fs.autoplay',S.autoplay?'1':'0')}catch(err){}primeSpeech()}
 });
 document.addEventListener('submit',async e=>{
   const f=e.target;

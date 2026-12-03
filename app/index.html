@@ -102,6 +102,28 @@ textarea.field{min-height:180px;resize:vertical;line-height:1.5}
 .plus{width:40px;height:40px;display:grid;place-items:center;font:300 30px/1 var(--head);color:var(--ink);flex:none}
 .err{border-color:#E9C7C4;background:#FDF6F5}
 .receipt{border-left:4px solid var(--brown)}
+.chat{display:grid;gap:12px;margin-bottom:14px}
+.msg{max-width:88%;border-radius:18px;padding:12px 14px;font-size:16px;line-height:1.5}
+.msg img{display:block;width:100%;max-width:340px;border-radius:12px;margin:6px 0}
+.msg.me{justify-self:end;background:var(--brown);color:#fff;border-bottom-right-radius:6px}
+.msg.gpt{justify-self:start;display:flex;gap:10px;background:var(--white);border:1px solid var(--hair);border-bottom-left-radius:6px;max-width:96%}
+.msg.gpt .glyph{width:32px;height:32px;border-radius:10px}.msg.gpt .glyph svg{width:18px;height:18px}
+.msg .body{flex:1}
+.play{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;margin:6px 0 2px;border-radius:999px;border:1px solid var(--hair);background:var(--paper);font:600 14px var(--head);color:var(--brown);cursor:pointer}
+.play svg{width:14px;height:14px}
+.composer{position:sticky;bottom:calc(74px + var(--sab));padding:12px;box-shadow:0 -8px 24px rgba(247,247,247,.9)}
+.composer textarea.field{min-height:96px}
+.tools{display:flex;gap:10px;align-items:center;margin-top:10px}
+.tools .iconbtn{flex:none;width:50px;height:50px;cursor:pointer}
+.iconbtn.mic[aria-pressed=true]{background:var(--brown);color:#fff;border-color:var(--brown)}
+.iconbtn.mic[aria-pressed=true] svg{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.iconbtn.mic[aria-pressed=true] svg{animation:none}}
+.iconbtn svg{width:22px;height:22px}
+.thumb{display:flex;align-items:center;gap:10px;margin-bottom:10px}.thumb img{width:72px;height:72px;object-fit:cover;border-radius:12px}
+.auto{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-size:14.5px;color:var(--muted)}
+.auto input{width:20px;height:20px;accent-color:var(--brown)}
+@media(min-width:700px){.composer{bottom:70px}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
