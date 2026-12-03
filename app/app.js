@@ -107,12 +107,65 @@ function vActivity(p){
   <label class="sr" for="af">Agent</label><select class="field" id="af" style="margin-bottom:14px"><option value="">Every agent</option>${p.agents.map(a=>`<option value="${esc(a.id)}"${S.agentFilter===a.id?' selected':''}>${esc(a.name)}</option>`).join('')}<option value="founder"${S.agentFilter==='founder'?' selected':''}>Founder</option></select>
   <div class="stack">${list.map(actRow).join('')||'<p class="note">No verified activity for this filter.</p>'}</div>`;
 }
+/* Roadmap: where we are and when it is expected to finish. Every date is a projection from the
+   roadmap's own figures, counted from its date; nothing here is a percentage of work done. */
+const DAY=864e5;
+const d0=iso=>{const[y,m,d]=iso.split('-').map(Number);return new Date(y,m-1,d)};
+const addD=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const fmtD=(d,yr)=>d.toLocaleDateString('en-US',yr?{month:'short',day:'numeric',year:'numeric'}:{month:'short',day:'numeric'});
+const fmtR=(a,b)=>+a===+b?fmtD(a,1):a.getFullYear()===b.getFullYear()?`${fmtD(a)} – ${fmtD(b,1)}`:`${fmtD(a,1)} – ${fmtD(b,1)}`;
+const wkEnd=(start,w)=>addD(start,w*7-1);
+const ITEM={done:['ok','Done'],review:['brown','In review'],underway:['brown','In progress'],blocked:['bad','Blocked']};
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 function vRoadmap(p){
+  const r=p.roadmap,sc=r.schedule;
+  if(!sc)return vMilestones(p,null);
+  const plan=S.plan||'parallel',start=d0(sc.start),now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const day=Math.floor((today-start)/DAY),week=Math.max(1,Math.floor(day/7)+1),W=sc.totalWeeks||8;
+  const tg=sc.targets.map(t=>{const[w1,w2]=t[plan];return{...t,w1,w2,a:wkEnd(start,w1),b:wkEnd(start,w2)}});
+  const launch=tg.find(t=>t.id==='launch')||tg[0],end=tg.reduce((m,t)=>t.b>m?t.b:m,start);
+  const span=Math.max(1,(end-start)/DAY+1),pos=d=>Math.min(100,Math.max(0,((d-start)/DAY+.5)/span*100));
+  const away=t=>{const n=Math.round((t.a-today)/DAY/7),m=Math.round((t.b-today)/DAY/7);return t.b<today?'Date passed':n===m?`in about ${n} week${n===1?'':'s'}`:`in about ${n}–${m} weeks`};
+  const hero=`<div class="rm-hero">
+   <div class="label">Expected finish · ${esc(launch.label)}</div>
+   <div class="rm-date">${esc(fmtR(launch.a,launch.b))}</div>
+   <div class="rm-sub">${esc(away(launch))} · ${plan==='parallel'?'with parallel streams':'with one stream'}</div>
+   <div class="rm-track" aria-hidden="true"><i class="rm-fill" style="width:${pos(today)}%"></i>
+    <b class="rm-now" style="left:${pos(today)}%"></b>
+    ${tg.filter(t=>t.id!=='all').map(t=>`<b class="rm-mark${t.id===launch.id?' end':''}" style="left:${pos(t.a)}%;width:${Math.max(0,pos(t.b)-pos(t.a))}%"></b>`).join('')}</div>
+   <div class="rm-ends"><span>Start ${esc(fmtD(start))}</span><span>${esc(fmtD(end))} · all done</span></div>
+   <div class="rm-leg"><span><i class="lg-now"></i>Today · week ${week} of ${sc.totalWeeks||8}</span><span><i class="lg-bp"></i>Blueprint</span><span><i class="lg-ln"></i>Launch</span></div></div>`;
+  const toggle=`<div class="seg rm-seg" role="group" aria-label="Plan"><button data-plan="parallel" aria-pressed="${plan==='parallel'}">Parallel streams</button><button data-plan="single" aria-pressed="${plan==='single'}">One stream</button></div>
+   <p class="hint" style="margin:6px 2px 16px">${plan==='parallel'?'The roadmap\'s plan: four streams at once. It needs your yes to more than one building session.':'Without that yes: one stream, in the order A, B, C, then D.'}</p>`;
+  const targets=`<h2>Finish dates</h2><div class="stack">${tg.map(t=>`<a class="row" href="${esc(safeUrl(t.source))}" target="_blank" rel="noopener"><span class="t"><b>${esc(t.label)}</b><span>${esc(fmtR(t.a,t.b))} · ${esc(away(t))}</span><span class="rm-small">Week ${t.w1===t.w2?t.w1:t.w1+'–'+t.w2} · ${esc(t.note)} Roadmap §${esc(t.section)}.</span></span>${CHEV}</a>`).join('')}</div>`;
+  let gantt='';
+  if(plan==='parallel'&&sc.weeks.length){
+    const cols=Array.from({length:W},(_,i)=>i+1);
+    const tl=Math.min(100,Math.max(0,(day+.5)/(W*7)*100));
+    gantt=`<h2>Timeline <a href="${esc(safeUrl(sc.weekPlan))}" target="_blank" rel="noopener">§8</a></h2><div class="card rm-g" style="--w:${W}">
+     <div class="rm-gh">${cols.map(w=>`<span class="${w===week?'cur':''}"><b>${w}</b>${esc(fmtD(addD(start,(w-1)*7)))}</span>`).join('')}</div>
+     <div class="rm-gb">
+     ${r.milestones.map(m=>{const w=sc.milestoneWeeks[m.id];if(!w)return'';const st=m.status;return`<button class="rm-gr" data-ms="${esc(m.id)}"><span class="rm-gn"><b>${esc(m.id)}</b> ${esc(m.title)}</span><span class="rm-gt">${day>=0&&day<W*7?`<i class="rm-tick" style="left:${tl}%"></i>`:''}<i class="rm-bar ${st}" style="left:${(w[0]-1)/W*100}%;width:${(w[1]-w[0]+1)/W*100}%"></i></span></button>`}).join('')}
+     <div class="rm-gr rm-goal"><span class="rm-gn"><b>Finish</b> first blueprint · launch</span><span class="rm-gt">${day>=0&&day<W*7?`<i class="rm-tick" style="left:${tl}%"></i>`:''}${tg.filter(t=>t.id!=='all').map(t=>`<i class="rm-dia${t.id===launch.id?' end':''}" style="left:${(t.w2-.5)/W*100}%" title="${esc(t.label)}"></i>`).join('')}</span></div></div>
+     <div class="rm-key"><span><i class="rm-tick"></i>Today</span><span><i class="rm-bar underway"></i>Underway</span><span><i class="rm-bar proposed"></i>Planned</span><span><i class="rm-dia"></i>Blueprint</span><span><i class="rm-dia end"></i>Launch</span></div></div>`;
+  }else if(plan==='single'){
+    gantt=`<div class="card" style="margin-top:22px"><div class="label">One stream</div><div class="meta" style="margin-top:6px">The roadmap gives a week plan only for parallel streams. With one stream the same work runs in the order <b>A, then B's fixes, then C, then D</b>, so each finish date moves out as shown above.</div></div>`;
+  }
+  const streamName=id=>(sc.streams.find(s=>s.id===id)||{name:id}).name;
+  const items=w=>w.streams.map(s=>s.items.length?`<div class="rm-it"><span class="rm-s">${esc(s.id)}</span><span class="rm-tx"><b>${esc(streamName(s.id))}</b> ${s.items.map(i=>{const st=ITEM[i.state];return`<span class="rm-i ${st?st[0]:''}">${st?'<i></i>':''}${esc(cap(i.text))}${st?` · ${st[1]}${i.issues.length?' (issue '+i.issues.join(', ')+')':''}`:''}</span>`}).join('')}</span></div>`:'').join('');
+  const weeks=plan==='parallel'&&sc.weeks.length?`<h2>Week by week</h2><ol class="rm-weeks">${sc.weeks.map(w=>{const cur=week>=w.from&&week<=w.to,past=week>w.to;return`<li class="${cur?'cur':past?'past':''}"><div class="rm-wh"><b>Week ${w.from===w.to?w.from:w.from+'–'+w.to}</b><span>${esc(fmtR(addD(start,(w.from-1)*7),wkEnd(start,w.to)))}</span>${cur?'<span class="pill brown"><i></i>This week</span>':''}</div>${items(w)}</li>`}).join('')}</ol>`:'';
+  const stale=sc.changed?`<div class="card rm-warn"><b>The roadmap changed on ${esc(fmtD(new Date(sc.updated),1))}.</b> These week figures were read from the version of ${esc(fmtD(d0(sc.start),1))}. The milestones below are live; ask Building to confirm the dates.</div>`:'';
+  return`<h1>Roadmap</h1><p class="sub">Where we are, and when it is expected to finish.</p>${source()}
+  ${stale}${toggle}${hero}${targets}${gantt}${weeks}${vMilestones(p,sc,plan,start,true)}
+  <p class="note">Dates are projections, counted from ${esc(fmtD(start,1))}, the roadmap's date. They use Building's estimates in working days, which leave out waits for outside answers and holidays. ${r.proposal?'The roadmap is a proposal for your decision and authorizes nothing by itself. ':''}A milestone shows Underway only while an open milestone issue says so.</p>`;
+}
+function vMilestones(p,sc,plan,start,inner){
   const r=p.roadmap;
-  return`<h1>Roadmap</h1><p class="sub">Milestones, not invented percentages.</p>${source()}
-  ${r.proposal?`<div class="card" style="margin-bottom:12px"><div class="meta">The completion roadmap is a proposal for your decision. It authorizes nothing by itself. A milestone shows <b>Underway</b> only while an open milestone issue says so.</div></div>`:''}
-  <div class="stack">${r.milestones.map(m=>{const[c,t]=STATUS[m.status]||STATUS.proposed;return`<button class="row" data-ms="${esc(m.id)}"><span class="t"><b>${esc(m.id)} · ${esc(m.title)}</b><span>${esc(m.estimate||'No estimate given')}</span><span style="margin-top:6px"><span class="pill ${c}"><i></i>${t}</span></span></span>${CHEV}</button>`}).join('')}</div>
-  <p class="note"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">Read the roadmap on GitHub</a></p>`;
+  const rows=r.milestones.map(m=>{const[c,t]=STATUS[m.status]||STATUS.proposed;const w=sc&&sc.milestoneWeeks[m.id];
+   const when=w&&plan==='parallel'?`Weeks ${w[0]===w[1]?w[0]:w[0]+'–'+w[1]} · ${fmtR(addD(start,(w[0]-1)*7),wkEnd(start,w[1]))} · `:'';
+   return`<button class="row" data-ms="${esc(m.id)}"><span class="t"><b>${esc(m.id)} · ${esc(m.title)}</b><span>${esc(when+(m.estimate||'No estimate given'))}</span><span style="margin-top:6px"><span class="pill ${c}"><i></i>${t}</span></span></span>${CHEV}</button>`}).join('');
+  if(inner)return`<h2>Milestones <a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">Roadmap</a></h2><div class="stack">${rows}</div>`;
+  return`<h1>Roadmap</h1><p class="sub">Milestones, not invented percentages.</p>${source()}<div class="stack">${rows}</div><p class="note"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">Read the roadmap on GitHub</a></p>`;
 }
 function vDecisions(p){
   const list=decisions();
@@ -334,6 +387,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.ms){sheetMilestone(t.dataset.ms);return}
   if(t.dataset.dec){sheetDecision(Number(t.dataset.dec));return}
   if(t.dataset.filter){S.filter=t.dataset.filter;render();return}
+  if(t.dataset.plan){S.plan=t.dataset.plan;render();return}
   if(t.dataset.prio){S.talk.priority=t.dataset.prio;saveDraft();render();return}
   if(t.dataset.review!==undefined){S.talk.stage='review';S.talk.title='';S.talk.key=newKey();render();scrollTo(0,0);return}
   if(t.dataset.logout!==undefined){try{await api('logout',{})}catch(e){}S.auth='signed-out';S.data=null;S.csrf=null;render();return}

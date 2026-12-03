@@ -23,6 +23,10 @@ Only Draft House is connected. Other companies can be requested; none is read wi
   given the live project status from GitHub with every message. It plans; it does not instruct agents.
 - **Voice:** the microphone uses the iPhone's own speech recognition, and Play reads a reply aloud with the iPhone's
   own voice. Both are free and need no extra service.
+- **Roadmap:** where the work stands and when it is expected to finish. The week plan is read live from the roadmap's
+  §8 table, and each item's state comes from the issue that carries its code (V17-a, B-122). Finish dates are
+  projections from the roadmap's own figures (§4, §9, §10), counted from its date, for parallel streams or one stream;
+  they come from `schedule` in `config/projects.mjs`, and the screen warns when the roadmap changes after that.
 - **Audit trail** (Netlify Blobs): each instruction, decision and sign-in; an instruction's **acknowledgement** when the
   recipient agent first comments on its issue; its **completion** when the issue is closed or labelled `status:done`.
   Each acknowledgement and completion links to its evidence on GitHub.
@@ -49,6 +53,6 @@ Without `FOUNDER_PASSWORD` and `SESSION_SECRET`, sign-in stays off and nothing c
 | `netlify/functions/api.mjs` | The API: sign-in, data, Talk, Decisions, company requests |
 | `netlify/lib/` | GitHub client, project reader, sessions, protocol, storage and audit |
 | `config/projects.mjs` | Companies, projects, repository allowlist, branch, preview link, agents |
-| `test/api.test.mjs` | Server rules against a fake GitHub: `npm test` |
+| `test/` | Server rules against a fake GitHub, and the roadmap reader: `npm test` |
 | `scripts/dev.mjs` | Local run of the same function |
 | `docs/OPERATING.md` | Operating notes |

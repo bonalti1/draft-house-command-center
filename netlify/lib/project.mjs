@@ -55,12 +55,13 @@ export async function readProject(gh, p, extraIssues = []) {
   const web = `https://github.com/${repo}`;
   const since = new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10) + 'T00:00:00Z';
 
-  const [branch, rawIssues, comments, commits, roadmapText] = await Promise.all([
+  const [branch, rawIssues, comments, commits, roadmapText, roadmapCommits] = await Promise.all([
     gh.get(`repos/${repo}/branches/${encodeURIComponent(p.branch)}`),
     gh.pages(`repos/${repo}/issues?state=all&sort=updated&direction=desc&since=${since}`, 2),
     gh.pages(`repos/${repo}/issues/comments?sort=created&direction=desc&since=${since}`, 2),
     gh.get(`repos/${repo}/commits?sha=${encodeURIComponent(p.branch)}&per_page=15`),
     gh.file(repo, p.branch, p.roadmapPath),
+    p.schedule ? gh.get(`repos/${repo}/commits?sha=${encodeURIComponent(p.branch)}&path=${encodeURIComponent(p.roadmapPath)}&per_page=1`).catch(() => []) : [],
   ]);
   const issues = rawIssues.filter((i) => !i.pull_request).map(shapeIssue);
   const byNumber = new Map(issues.map((i) => [i.number, i]));
@@ -121,10 +122,65 @@ export async function readProject(gh, p, extraIssues = []) {
     });
   });
 
+  const roadmapUpdated = roadmapCommits[0]?.commit?.committer?.date || null;
+  const schedule = p.schedule ? readSchedule(p.schedule, lines, issues, `${web}/blob/${p.branch}/${p.roadmapPath}`, roadmapUpdated) : null;
+
   return {
     companyId: p.companyId, projectId: p.id, name: p.name, repo, branch: p.branch, web,
     commit, preview: p.preview, agents: p.agents.map(({ match, ...a }) => a),
-    roadmap: { path: p.roadmapPath, url: `${web}/blob/${p.branch}/${p.roadmapPath}`, proposal: /proposal for the founder's decision/i.test(roadmapText), milestones },
+    roadmap: { path: p.roadmapPath, url: `${web}/blob/${p.branch}/${p.roadmapPath}`, proposal: /proposal for the founder's decision/i.test(roadmapText), milestones, schedule },
     issues, activity: activity.slice(0, 150),
+  };
+}
+
+// The roadmap's week plan (its "| Week |" table), read live, with each item's state taken from the
+// issues whose title carries its code (V17-a, B-122, E5). Week spans per milestone and the finish
+// targets come from config, read from the roadmap by hand; `changed` says the roadmap moved since.
+const CODE = /\b(V\d+-[a-z]|B-\d+|E\d+)\b/g;
+export function itemState(text, issues) {
+  const codes = [...new Set(text.match(CODE) || [])];
+  if (!codes.length) return { state: null, issues: [] };
+  const found = codes.map((c) => issues.filter((i) => new RegExp(`(^|[^A-Za-z0-9-])${c}([^A-Za-z0-9-]|$)`).test(i.title)));
+  const all = found.flat();
+  let state = null;
+  if (found.every((f) => f.length && f.every((i) => i.state === 'closed' || i.status === 'done'))) state = 'done';
+  else if (all.some((i) => i.state === 'open' && i.status === 'blocked')) state = 'blocked';
+  else if (all.some((i) => i.state === 'open' && i.status === 'review')) state = 'review';
+  else if (all.some((i) => i.state === 'open')) state = 'underway';
+  return { state, issues: [...new Set(all.map((i) => i.number))] };
+}
+
+export function readSchedule(cfg, lines, issues, url, updated) {
+  const head = lines.findIndex((l) => /^\|\s*Week\s*\|/.test(l));
+  const streams = [];
+  const weeks = [];
+  if (head !== -1) {
+    const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    for (const h of cells(lines[head]).slice(1)) {
+      const m = h.match(/Stream ([A-Z])\s*\(([^)]+)\)/);
+      streams.push({ id: m ? m[1] : h.slice(0, 1), name: m ? m[2][0].toUpperCase() + m[2].slice(1) : h });
+    }
+    for (let i = head + 1; i < lines.length && /^\|/.test(lines[i].trim()); i++) {
+      if (/^\|[\s|:-]+\|$/.test(lines[i].trim())) continue;
+      const c = cells(lines[i]);
+      const wk = c[0].match(/(\d+)(?:\s*[–-]\s*(\d+))?/);
+      if (!wk) continue;
+      weeks.push({
+        from: +wk[1], to: +(wk[2] || wk[1]),
+        streams: streams.map((s, k) => ({
+          id: s.id,
+          items: (c[k + 1] || '').split(/[;,]\s*/).map((t) => plain(t, 120)).filter(Boolean).map((text) => ({ text, ...itemState(text, issues) })),
+        })),
+      });
+    }
+  }
+  const section = (n) => { const i = lines.findIndex((l) => new RegExp(`^## ${n}\\.`).test(l)); return i === -1 ? url : `${url}#L${i + 1}`; };
+  return {
+    start: cfg.start, reviewedAt: cfg.reviewedAt, updated,
+    changed: !!(updated && cfg.reviewedAt && Date.parse(updated) > Date.parse(cfg.reviewedAt)),
+    weekPlan: head === -1 ? null : `${url}#L${head + 1}`,
+    streams, weeks, totalWeeks: weeks.reduce((m, w) => Math.max(m, w.to), 0),
+    milestoneWeeks: cfg.milestoneWeeks || {},
+    targets: (cfg.targets || []).map((t) => ({ ...t, source: section(t.section) })),
   };
 }
